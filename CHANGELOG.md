@@ -4,6 +4,13 @@ All notable changes to this project are documented here. This file is maintained
 automatically by [semantic-release](https://github.com/semantic-release/semantic-release)
 on every release to `main`.
 
+## [6.1.10](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.1.9...v6.1.10) (2026-12-09)
+
+### 🔧 Maintenance
+
+* **deps-dev:** update pypdf requirement in /app/bg-zammad-mcp ([#10](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/issues/10)) ([d7fffba](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/commit/d7fffba8397f01581bc60b13b735329cf75eb310))
+* **deps:** update base image python-alpine [skip ci] ([ed0134c](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/commit/ed0134c6babfd852913897124ccbeb8ff2f42309))
+
 ## [6.1.9](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.1.8...v6.1.9) (2026-11-10)
 
 ### 🐛 Bug Fixes
