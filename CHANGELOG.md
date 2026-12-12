@@ -4,6 +4,12 @@ All notable changes to this project are documented here. This file is maintained
 automatically by [semantic-release](https://github.com/semantic-release/semantic-release)
 on every release to `main`.
 
+## [6.1.11](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.1.10...v6.1.11) (2026-12-12)
+
+### 🔧 Maintenance
+
+* **deps:** update base image python-alpine [skip ci] ([1bcfbad](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/commit/1bcfbad20d2ccb678236fe1abaaa919e996f7b69))
+
 ## [6.1.10](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.1.9...v6.1.10) (2026-12-09)
 
 ### 🔧 Maintenance
