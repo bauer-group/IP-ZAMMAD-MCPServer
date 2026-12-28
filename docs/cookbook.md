@@ -316,6 +316,38 @@ The agent calls `reply_to_customer` once:
 Visibility stays in the tool name — a file sent with `add_internal_note` is as
 invisible to the customer as the note itself.
 
+## Attach a file that already exists
+
+A PDF, a photo or an archive is never typed into the tool call. It takes its own
+way to the server, and the call only carries a short id:
+
+> "Schick dem Kunden in #4711 die Rechnung aus meinem Ordner."
+
+1. The agent calls `request_file_upload` with `filename` and gets an
+   `upload_id` and a one-time address, valid for 15 minutes.
+2. The file goes to that address:
+   * **An agent with a shell** runs the returned `curl_example`, which is
+     `curl -g -sS -T Rechnung.pdf https://…/uploads/up_…/…`.
+   * **An agent without one**, or one whose sandbox blocks the request, gives
+     you `browser_url`. Open it, pick the file, and say so in the chat.
+3. The agent sends the message:
+
+```json
+{
+  "ticket_id": 4711,
+  "body": "Anbei Ihre Rechnung.",
+  "attachments": [{"upload_id": "up_3f9c0a1b2c3d4e5f"}]
+}
+```
+
+`get_file_upload` tells whether the file has arrived. Uploads and the other
+sources can be mixed, up to 10 attachments per message. If one entry is not
+usable, nothing is sent at all.
+
+Each upload works once and only for the person who requested it. After sending
+it is deleted here. To send the same file again, use `copy_from` with the
+attachment that is now in the ticket.
+
 ## Carry a file from one ticket to another
 
 `copy_from` moves the bytes server-side, so the file never passes through the

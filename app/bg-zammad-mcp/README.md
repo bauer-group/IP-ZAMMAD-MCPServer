@@ -25,11 +25,15 @@ src/
   server.py              The one Zammad seam: register() wraps bg-mcpcore's
                          ctx.request_json with Zammad's typed-error factory and
                          registers the hand-written tool modules
+  upload_routes.py       PUT / POST / GET /uploads/{id}/{token}
   auth/
     zammad_oauth.py      Zammad as OAuth2 provider
                          (entry point: bg_mcpcore.auth_providers = zammad)
   zammad/
     errors.py            Typed exception hierarchy (raised by the shim on non-2xx)
+    uploads.py           Attachment sources, checks, and sending the article
+    upload_store.py      Upload slots on disk: ownership, expiry, single use
+    json_stream.py       JSON request body that streams files as base64
     tools/
       __init__.py        ToolContext Protocol the tool modules call against
       overviews.py       the agent's own work queues (index-free)
@@ -41,6 +45,7 @@ src/
       checklists.py      ticket checklists and templates
       time_accounting.py time entries on a ticket
       attachments.py     list and download article attachments
+      file_uploads.py    upload slots: request_file_upload / get_file_upload
       history.py         ticket history, article corrections, unsubscribe
       knowledge.py       knowledge-base search/answers, text modules
       ai.py              Zammad 7 summarize / KB suggestions (feature-gated)
@@ -53,6 +58,7 @@ src/
       notifications.py   notifications, subscribers, subscribe
   static/
     index.html           Landing page served at /
+    upload.html          Browser page of an upload slot
     logo.svg             Consent-screen brand asset served at /logo.svg
 ```
 

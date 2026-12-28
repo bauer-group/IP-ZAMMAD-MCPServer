@@ -46,21 +46,13 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from ..projection import trim_articles
-from ..uploads import AttachmentInput, build_attachment_payload
+from ..uploads import post_article
 from . import ToolContext
-from ._uploads_wiring import register_write_tool, uploads_enabled
+from ._uploads_wiring import AttachmentsParam, register_write_tool
 from .tickets import CONTENT_TYPE_DESCRIPTION, reject_unknown_content_type
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
-
-ATTACHMENTS_DESCRIPTION = (
-    "Files to send with this message. Each entry needs exactly one of: "
-    "`text` (literal content - cheapest), `data_base64` (raw bytes), or "
-    "`copy_from` (an attachment already in Zammad, identified by "
-    "ticket_id / article_id / attachment_id - costs no tokens and stays "
-    "byte-identical)."
-)
 
 # Delivery channels a customer-visible article can use. 'note' is included
 # because a NON-internal note is a legitimate customer-visible entry; the
@@ -179,10 +171,7 @@ def register(mcp: FastMCP, ctx: ToolContext) -> int:
         ] = None,
         cc: Annotated[str | None, Field(description="CC recipient(s) - e-mail only")] = None,
         content_type: Annotated[str, Field(description=CONTENT_TYPE_DESCRIPTION)] = "text/plain",
-        attachments: Annotated[
-            list[AttachmentInput] | None,
-            Field(default=None, max_length=10, description=ATTACHMENTS_DESCRIPTION),
-        ] = None,
+        attachments: AttachmentsParam = None,
     ) -> Any:
         if article_type not in CUSTOMER_FACING_TYPES:
             raise ToolError(
@@ -208,20 +197,21 @@ def register(mcp: FastMCP, ctx: ToolContext) -> int:
             payload["to"] = to
         if cc is not None:
             payload["cc"] = cc
-        attachment_payload = await build_attachment_payload(ctx, attachments)
-        if attachment_payload:
-            payload["attachments"] = attachment_payload
-        return await ctx.request("POST", "/ticket_articles", json=payload)
+        return await post_article(
+            ctx,
+            "/ticket_articles",
+            payload,
+            article=payload,
+            attachments=attachments,
+            ticket_id=ticket_id,
+        )
 
     async def add_internal_note(
         ticket_id: Annotated[int, Field(ge=1)],
         body: Annotated[str, Field(min_length=1, description="The note text")],
         subject: Annotated[str | None, Field(max_length=200)] = None,
         content_type: Annotated[str, Field(description=CONTENT_TYPE_DESCRIPTION)] = "text/plain",
-        attachments: Annotated[
-            list[AttachmentInput] | None,
-            Field(default=None, max_length=10, description=ATTACHMENTS_DESCRIPTION),
-        ] = None,
+        attachments: AttachmentsParam = None,
     ) -> Any:
         reject_unknown_content_type(content_type)
         payload: dict[str, Any] = {
@@ -233,20 +223,23 @@ def register(mcp: FastMCP, ctx: ToolContext) -> int:
         }
         if subject is not None:
             payload["subject"] = subject
-        attachment_payload = await build_attachment_payload(ctx, attachments)
-        if attachment_payload:
-            payload["attachments"] = attachment_payload
-        return await ctx.request("POST", "/ticket_articles", json=payload)
+        return await post_article(
+            ctx,
+            "/ticket_articles",
+            payload,
+            article=payload,
+            attachments=attachments,
+            ticket_id=ticket_id,
+        )
 
     # Registered explicitly rather than by decorator: when uploads are disabled
     # the tool has to be published WITHOUT its attachments argument, and that
     # decision has to be made before registration - every tool lookup on
     # FastMCP's provider is async, and this function is not.
-    enabled = uploads_enabled(ctx)
     register_write_tool(
         mcp,
         reply_to_customer,
-        enabled=enabled,
+        ctx=ctx,
         name="reply_to_customer",
         description=(
             "Send a CUSTOMER-VISIBLE reply on a ticket. Use this for anything "
@@ -270,7 +263,7 @@ def register(mcp: FastMCP, ctx: ToolContext) -> int:
     register_write_tool(
         mcp,
         add_internal_note,
-        enabled=enabled,
+        ctx=ctx,
         name="add_internal_note",
         description=(
             "Add an INTERNAL note to a ticket - visible to agents only, never "

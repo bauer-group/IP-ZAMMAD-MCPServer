@@ -32,6 +32,7 @@ from zammad.tools import (
     bulk,
     checklists,
     fields,
+    file_uploads,
     groups,
     history,
     knowledge,
@@ -59,6 +60,7 @@ MODULES = {
     "checklists": checklists,
     "time_accounting": time_accounting,
     "attachments": attachments,
+    "file_uploads": file_uploads,
     "history": history,
     "knowledge": knowledge,
     "ai": ai,
@@ -187,6 +189,9 @@ EXPECTED_TOOLS = sorted(
         # Attachments
         "list_ticket_attachments",
         "download_ticket_attachment",
+        # Files on their way in, past the model rather than through it
+        "request_file_upload",
+        "get_file_upload",
         # Audit and correction
         "get_ticket_history",
         "set_article_visibility",

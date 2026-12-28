@@ -11,29 +11,48 @@ Note ``mime-type`` with a HYPHEN. Zammad ignores an unrecognised key without
 complaining, so the underscore spelling delivers the file to the customer as
 application/octet-stream with no error anywhere to notice it by.
 
-Three sources, one shape
-------------------------
+Four sources, one shape
+-----------------------
 ``text`` costs the fewest tokens and covers the common case (a report the agent
 just wrote). ``data_base64`` carries arbitrary bytes for a programmatic caller.
 ``copy_from`` is the interesting one: the bytes move server-side only, so
 carrying a data sheet from one ticket to another is free in tokens, exact, and
 unbounded by the model's context. Reading the source runs with the caller's own
-Zammad permissions, exactly as a download would.
+Zammad permissions, exactly as a download would. ``upload_id`` is the same idea
+for a file that is not in Zammad yet: it arrived over HTTP (``upload_store``) and
+is streamed from disk into the request, so its size costs neither tokens nor
+memory.
+
+``post_article`` is what the tools call. It owns the one thing the four sources
+do not share: an upload is spent by a successful send and must survive a failed
+one.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
-from typing import TYPE_CHECKING, Annotated, Any, Final
+import re
+import unicodedata
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final
 
+import anyio
+import httpx
+import structlog
 from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_access_token
 from pydantic import BaseModel, Field, model_validator
 
 from . import media
+from .errors import ZammadError
+from .json_stream import FilePart, StreamedJson
+from .upload_store import UploadError, UploadRecord, UploadStore, iso_utc
 
 if TYPE_CHECKING:
     from .tools import ToolContext
+
+logger = structlog.stdlib.get_logger("bg-zammad-mcp.uploads")
 
 # Used when the context carries no settings (the recording test harness).
 # The per-file limit is the SAME setting the read path uses: one transfer limit
@@ -78,6 +97,14 @@ DENIED_MAGIC: Final = ((b"MZ", "a Windows executable"), (b"\x7fELF", "a Linux ex
 # assemble a thousand upstream reads before the size limit notices.
 MAX_ATTACHMENTS_PER_ARTICLE: Final = 10
 
+# How long Zammad may take to answer an article that carries uploads. It decodes
+# and stores the files before it replies, which ZAMMAD_HTTP_TIMEOUT (30 s) is not
+# meant for. 300 s is what Zammad's own nginx config allows the same request.
+UPLOAD_READ_TIMEOUT_SECONDS: Final = 300.0
+
+# Enough for every magic number in ``media`` and its is-this-text heuristic.
+_HEAD_BYTES: Final = 8192
+
 
 class CopyRef(BaseModel):
     """Points at an attachment that already exists in Zammad."""
@@ -87,13 +114,17 @@ class CopyRef(BaseModel):
     attachment_id: Annotated[int, Field(ge=1)]
 
 
-class AttachmentInput(BaseModel):
-    """One file to attach, from exactly one of three sources.
+class InlineAttachmentInput(BaseModel):
+    """One file to attach, from exactly one source."""
 
-    Flat rather than a discriminated union on purpose: a flat schema is easier
-    for a model to fill in than a oneOf, and the validator can explain the
-    mistake in a sentence instead of emitting a schema error.
-    """
+    # The docstring is published in the tool schema, so the reasons stay here.
+    # Flat rather than a discriminated union on purpose: a flat schema is easier
+    # for a model to fill in than a oneOf, and the validator can explain the
+    # mistake in a sentence instead of emitting a schema error.
+
+    _sources: ClassVar[tuple[str, ...]] = ("text", "data_base64", "copy_from")
+    # Sources that know what the file is called.
+    _named: ClassVar[tuple[str, ...]] = ("copy_from", "upload_id")
 
     filename: Annotated[
         str | None,
@@ -101,8 +132,8 @@ class AttachmentInput(BaseModel):
             default=None,
             max_length=255,
             description=(
-                "Name the file will carry. Required, except with copy_from, "
-                "which inherits it from the source."
+                "Name the file will carry. Required with text and data_base64; "
+                "the other sources bring their own, which this overrides."
             ),
         ),
     ] = None
@@ -115,7 +146,10 @@ class AttachmentInput(BaseModel):
     ] = None
     data_base64: Annotated[
         str | None,
-        Field(default=None, description="Base64-encoded bytes, for binary content."),
+        Field(
+            default=None,
+            description="Base64-encoded bytes, for very small binaries (a few kilobytes).",
+        ),
     ] = None
     copy_from: Annotated[
         CopyRef | None,
@@ -133,16 +167,36 @@ class AttachmentInput(BaseModel):
     ] = None
 
     @model_validator(mode="after")
-    def _exactly_one_source(self) -> AttachmentInput:
-        sources = [self.text is not None, self.data_base64 is not None, self.copy_from is not None]
-        if sum(sources) != 1:
+    def _exactly_one_source(self) -> InlineAttachmentInput:
+        given = [name for name in self._sources if getattr(self, name) is not None]
+        if len(given) != 1:
             raise ValueError(
-                "each attachment needs exactly one of text, data_base64 or copy_from "
-                f"(got {sum(sources)})"
+                f"each attachment needs exactly one of {', '.join(self._sources)} "
+                f"(got {len(given)})"
             )
-        if self.copy_from is None and not self.filename:
-            raise ValueError("filename is required unless copy_from supplies it")
+        if given[0] not in self._named and not self.filename:
+            raise ValueError(f"filename is required with {given[0]}")
         return self
+
+
+class AttachmentInput(InlineAttachmentInput):
+    """One file to attach, from exactly one source."""
+
+    # What InlineAttachmentInput is, plus the source that upload slots provide.
+
+    _sources: ClassVar[tuple[str, ...]] = ("text", "data_base64", "copy_from", "upload_id")
+
+    upload_id: Annotated[
+        str | None,
+        Field(
+            default=None,
+            max_length=64,
+            description=(
+                "A file sent through request_file_upload. Works once; the file is "
+                "deleted from this server after it was attached."
+            ),
+        ),
+    ] = None
 
 
 def _limits(ctx: ToolContext) -> tuple[int, int]:
@@ -155,7 +209,7 @@ def _limits(ctx: ToolContext) -> tuple[int, int]:
     )
 
 
-def _reject_executables(filename: str, data: bytes) -> None:
+def reject_executables(filename: str, data: bytes) -> None:
     lowered = filename.lower()
     for extension in DENIED_EXTENSIONS:
         if lowered.endswith(extension):
@@ -172,7 +226,7 @@ def _reject_executables(filename: str, data: bytes) -> None:
             )
 
 
-async def _resolve(ctx: ToolContext, item: AttachmentInput) -> tuple[str, bytes, str]:
+async def _resolve(ctx: ToolContext, item: InlineAttachmentInput) -> tuple[str, bytes, str]:
     """Turn one input into (filename, bytes, mime_type)."""
     if item.text is not None:
         data = item.text.encode("utf-8")
@@ -221,14 +275,52 @@ async def _resolve(ctx: ToolContext, item: AttachmentInput) -> tuple[str, bytes,
     return filename, data, media.normalise_mime(mime)
 
 
+def clean_filename(raw: str) -> str:
+    """The name without path, control characters or leading dots. May be empty.
+
+    Invisible formatting characters go too: a right-to-left override turns
+    "gpj.exe" into something that reads like a picture.
+    """
+    name = re.split(r"[/\\]", unicodedata.normalize("NFC", raw))[-1]
+    name = "".join(c for c in name if unicodedata.category(c) not in {"Cc", "Cf", "Cs", "Zl", "Zp"})
+    return name.strip().lstrip(". ")
+
+
+def _resolve_upload(
+    store: UploadStore, item: AttachmentInput, record: UploadRecord
+) -> tuple[str, FilePart, str]:
+    """An upload stays on disk; only its first bytes are looked at here."""
+    path = store.path_of(record)
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(_HEAD_BYTES)
+    except OSError as exc:
+        raise ToolError(
+            f"The file of upload {record.upload_id} is gone. Call request_file_upload again."
+        ) from exc
+    filename = clean_filename(item.filename or "") or record.filename
+    reject_executables(filename, head)
+    mime = (
+        item.mime_type
+        or record.mime_type
+        or media.mime_for_filename(filename)
+        or media.detect(head, filename=filename).mime_type
+    )
+    return filename, FilePart(path, record.size or 0), media.normalise_mime(mime)
+
+
 async def build_attachment_payload(
     ctx: ToolContext,
     inputs: list[AttachmentInput] | None,
-) -> list[dict[str, str]] | None:
+    uploads: Mapping[str, UploadRecord] | None = None,
+) -> list[dict[str, Any]] | None:
     """Resolve every input, enforce the limits, and return Zammad's payload.
 
     Returns None when there is nothing to attach, so the caller can omit the
     key entirely rather than sending an empty array on every ordinary reply.
+
+    ``uploads`` holds the records the caller has claimed. Their ``data`` is a
+    ``FilePart``, which only ``StreamedJson`` can serialise.
     """
     if not inputs:
         return None
@@ -239,17 +331,26 @@ async def build_attachment_payload(
         )
 
     per_file, per_article = _limits(ctx)
-    payload: list[dict[str, str]] = []
+    payload: list[dict[str, Any]] = []
     total = 0
 
     for item in inputs:
+        # getattr: with upload slots switched off the entries are of the base
+        # class, which has no such field.
+        upload_id = getattr(item, "upload_id", None)
+        if upload_id is not None:
+            # Size limits for uploads were enforced when they were received and
+            # when they were claimed.
+            filename, part, mime = _resolve_upload(ctx.uploads, item, (uploads or {})[upload_id])
+            payload.append({"filename": filename, "data": part, "mime-type": mime})
+            continue
         filename, data, mime = await _resolve(ctx, item)
         if len(data) > per_file:
             raise ToolError(
                 f"Attachment {filename!r} is {len(data)} bytes, over the {per_file} "
                 "byte transfer limit (ZAMMAD_ATTACHMENT_MAX_TRANSFER_BYTES)."
             )
-        _reject_executables(filename, data)
+        reject_executables(filename, data)
         total += len(data)
         if total > per_article:
             raise ToolError(
@@ -268,6 +369,138 @@ async def build_attachment_payload(
     return payload
 
 
+def current_owner() -> str:
+    """Whose uploads these are: the authenticated user, or everyone in dev mode.
+
+    With AUTH_MODE=zammad the subject is the Zammad user id. With an external
+    IdP it is that IdP's subject, which is narrower than Zammad's view (one
+    shared token) and therefore the safer of the two.
+    """
+    token = get_access_token()
+    if token is None:
+        return "local"
+    return str((token.claims or {}).get("sub") or token.client_id)
+
+
+async def post_article(
+    ctx: ToolContext,
+    path: str,
+    payload: dict[str, Any],
+    *,
+    article: dict[str, Any],
+    attachments: list[AttachmentInput] | None,
+    ticket_id: int | None = None,
+) -> Any:
+    """POST a payload whose ``article`` part carries the given files.
+
+    ``article`` is ``payload`` itself for /ticket_articles and the nested dict
+    for /tickets. ``ticket_id`` is None when the call creates the ticket.
+    """
+    upload_ids = [i for a in attachments or [] if (i := getattr(a, "upload_id", None)) is not None]
+    if not upload_ids:
+        files = await build_attachment_payload(ctx, attachments)
+        if files:
+            article["attachments"] = files
+        return await ctx.request("POST", path, json=payload)
+
+    store: UploadStore | None = getattr(ctx, "uploads", None)
+    if store is None:
+        raise ToolError("This server does not accept file uploads.")
+    owner = current_owner()
+    try:
+        with store.claim(upload_ids, owner) as records:
+            files = await build_attachment_payload(ctx, attachments, records) or []
+            article["attachments"] = files
+            # From here on a cancelled call must not stop halfway. Zammad may
+            # already hold the article, and an upload that went back to "ready"
+            # would be mailed again by the next attempt.
+            with anyio.CancelScope(shield=True):
+                response = await _send(ctx, path, payload, store, records, ticket_id)
+                if ticket_id is None and isinstance(response, dict):
+                    ticket_id = response.get("id")
+                store.mark_used(list(records.values()), ticket_id)
+    except UploadError as exc:
+        raise ToolError(str(exc)) from exc
+    for item, file in zip(attachments or [], files, strict=True):
+        record = records.get(getattr(item, "upload_id", None) or "")
+        if record is None:
+            continue
+        logger.info(
+            "uploads.attached",
+            upload_id=record.upload_id,
+            user=owner,
+            ticket_id=ticket_id,
+            filename=file["filename"],
+            bytes=record.size,
+            sha256=record.sha256,
+        )
+    return response
+
+
+async def _send(
+    ctx: ToolContext,
+    path: str,
+    payload: dict[str, Any],
+    store: UploadStore,
+    records: Mapping[str, UploadRecord],
+    ticket_id: int | None,
+) -> Any:
+    """Stream the article to Zammad and say precisely what a failure means.
+
+    "Nothing was sent" is only true when Zammad refused. After a timeout or a
+    5xx the article may exist, and a model told otherwise would mail the
+    customer the same file twice.
+    """
+    base = getattr(getattr(ctx, "settings", None), "zammad_http_timeout", 30)
+    body = StreamedJson(payload)
+
+    def next_step() -> str:
+        # Asked after the failure, which can come minutes after the start.
+        expired = [i for i, record in records.items() if store.has_expired(record)]
+        if expired:
+            return f"Upload {', '.join(expired)} has expired meanwhile: call request_file_upload again."
+        until = iso_utc(min(record.expires_at for record in records.values()))
+        return f"The upload stays usable until {until}."
+
+    try:
+        return await ctx.request(
+            "POST",
+            path,
+            content=body,
+            headers=body.headers,
+            timeout=httpx.Timeout(float(base), read=max(float(base), UPLOAD_READ_TIMEOUT_SECONDS)),
+        )
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        raise ToolError(
+            f"Zammad could not be reached: nothing was sent. {next_step()}"
+        ) from exc
+    except httpx.TransportError as exc:
+        reason = f"the connection failed ({type(exc).__name__})"
+    except ZammadError as exc:
+        status = exc.status_code or 0
+        if status < 500:
+            hint = (
+                " The request was larger than Zammad or its proxy accepts; the administrator "
+                "has to raise that limit or lower UPLOAD_MAX_BYTES."
+                if status == 413
+                else ""
+            )
+            raise ToolError(
+                f"Zammad rejected the article ({status}): nothing was sent. "
+                f"{exc.message.rstrip('.')}.{hint} {next_step()}"
+            ) from exc
+        reason = f"Zammad answered with an error ({status})"
+    what, check = (
+        ("ticket", "Look for it with search_tickets or list_customer_tickets")
+        if ticket_id is None
+        else ("article", f"Check the articles of ticket {ticket_id}")
+    )
+    raise ToolError(
+        f"It is unknown whether the {what} was created: {reason}. {check} before trying "
+        f"again, or the customer may get it twice. {next_step()}"
+    )
+
+
 __all__ = [
     "DENIED_EXTENSIONS",
     "DENIED_MAGIC",
@@ -276,5 +509,10 @@ __all__ = [
     "MAX_ATTACHMENTS_PER_ARTICLE",
     "AttachmentInput",
     "CopyRef",
+    "InlineAttachmentInput",
     "build_attachment_payload",
+    "clean_filename",
+    "current_owner",
+    "post_article",
+    "reject_executables",
 ]

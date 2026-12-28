@@ -57,16 +57,18 @@ _MAX_LOGGED_FILENAMES = 10
 def _attachment_fields(arguments: dict[str, Any]) -> dict[str, Any]:
     """Count and name the files a write carries. Never their content.
 
-    Note what is read: only ``filename``. ``text`` and ``data_base64`` sit in
-    the same dicts and must never be touched, which is why this picks one key
-    rather than serialising the entries.
+    Note what is read: only ``filename`` and ``upload_id``. ``text`` and
+    ``data_base64`` sit in the same dicts and must never be touched, which is
+    why this picks keys rather than serialising the entries.
     """
     raw = arguments.get("attachments")
     if not isinstance(raw, list) or not raw:
         return {}
     names: list[str] = []
     for entry in raw:
-        name = entry.get("filename") if isinstance(entry, dict) else None
+        # An upload usually carries its name in the slot rather than in the call.
+        # Its id is what the matching `uploads.attached` event is found by.
+        name = (entry.get("filename") or entry.get("upload_id")) if isinstance(entry, dict) else None
         names.append(name if isinstance(name, str) and name else "<unnamed>")
     out: dict[str, Any] = {
         "attachment_count": len(names),

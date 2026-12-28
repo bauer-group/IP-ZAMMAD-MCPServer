@@ -42,7 +42,7 @@ def _reset_settings_singleton() -> Iterator[None]:
 
 
 @pytest.fixture
-def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> pytest.MonkeyPatch:
     """Strip every env var the Settings model reads so each test starts blank."""
     keys = [
         # General
@@ -98,6 +98,13 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
         "RATE_LIMITER_BURST_CAPACITY",
         "RATE_LIMITER_GLOBAL",
         "RATE_LIMITER_TRUSTED_PROXY_HOPS",
+        # File upload slots
+        "UPLOAD_ENABLED",
+        "UPLOAD_MAX_BYTES",
+        "UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE",
+        "UPLOAD_TTL_SECONDS",
+        "UPLOAD_MAX_PENDING_PER_USER",
+        "UPLOAD_PUBLIC_BASE_URL",
         # Sentry
         "SENTRY_DSN",
         "SENTRY_ENVIRONMENT",
@@ -105,6 +112,8 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     ]
     for key in keys:
         monkeypatch.delenv(key, raising=False)
+    # Never the machine's shared temp dir: a server that starts there sweeps it.
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
     # Pydantic Settings looks at the current working directory for .env -
     # cd into a temp dir to avoid picking up the operator's local .env.
     monkeypatch.chdir(os.path.dirname(os.path.abspath(__file__)))

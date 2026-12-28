@@ -18,7 +18,7 @@ Annotation legend:
 | **unannotated** | Declares no hints at all. Shipped by the shared framework rather than by this server, so treat it as unclassified rather than safe. |
 | **destructive** | `destructiveHint` — overwrites or removes state others rely on. An MCP client should ask a human first. |
 
-**77 tools** — 45 read-only, 16 additive writes, 14 destructive, 2 unannotated.
+**79 tools** — 46 read-only, 17 additive writes, 14 destructive, 2 unannotated.
 
 ## Worklist
 
@@ -49,10 +49,12 @@ Annotation legend:
 | `add_internal_note` | write | Add an INTERNAL note to a ticket - visible to agents only, never to the customer, and never delivered anywhere. |
 | `download_ticket_attachment` | read | Read the CONTENT of one ticket attachment. |
 | `get_article_plain` | read | Fetch the raw source of an e-mail article - the original message with its headers, as Zammad received it. |
+| `get_file_upload` | read | Check whether the file for an upload slot has arrived. |
 | `get_ticket_article` | read | Fetch a single article (message) by its ID. |
 | `list_ticket_articles` | read | List the articles (messages, notes, replies) on a ticket: body, sender, type, timing, and whether the article is internal (hidden from the customer). |
 | `list_ticket_attachments` | read | List every file attached to a ticket, flattened across all of its articles. |
 | `reply_to_customer` | write | Send a CUSTOMER-VISIBLE reply on a ticket. |
+| `request_file_upload` | write | Get a one-time upload slot for a file of any type (PDF, image, archive, spreadsheet) that should be attached to a ticket article. |
 
 
 ## Audit & correction

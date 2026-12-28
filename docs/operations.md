@@ -75,6 +75,10 @@ worth an alert rather than a dashboard:
 | `zammad.userinfo_retrying` | INFO | A transient blip that the single retry absorbed. Frequent occurrences mean Zammad is struggling. |
 | `audit.write` | INFO | Every non-read tool call, with the caller and the object touched. This is the trail for "who changed ticket 4711". |
 | `audit.write_failed` | WARNING | A write raised. |
+| `uploads.enabled` | INFO | Once at start: the upload limit in effect, the directory and the base address. |
+| `uploads.attached` | INFO | A file went to a ticket: user, `upload_id`, size, checksum, ticket. `uploads.requested`, `uploads.received` and `uploads.refused` cover the steps before it. |
+| `uploads.not_https` | WARNING | Upload links start with `http://` in production. Fix `PUBLIC_BASE_URL` or `UPLOAD_PUBLIC_BASE_URL`. |
+| `uploads.storage_failed` | ERROR | A file could not be written, usually because the disk behind `UPLOAD_DIR` is full. |
 
 `/healthz` is unauthenticated and does **not** depend on Zammad — it answers 200
 as long as the process is alive. That is deliberate: a liveness probe that fails
@@ -100,6 +104,54 @@ not at connect time, which makes it look like an application fault.
 
 `X-Forwarded-Proto` must reach the container, since `PUBLIC_BASE_URL` is what
 the OAuth metadata advertises and it has to say `https`.
+
+---
+
+## File uploads
+
+`request_file_upload` hands out addresses below `/uploads/` on the public
+address of this server. Files wait in `UPLOAD_DIR` until they are sent, at most
+`UPLOAD_TTL_SECONDS`. Three places can stop a large file, and only the first
+belongs to this server:
+
+| Place | Default | For 50 MiB files |
+| --- | --- | --- |
+| This server | `UPLOAD_MAX_BYTES=52428800` | nothing to do |
+| Zammad's nginx | `client_max_body_size 50M`, in Docker `NGINX_CLIENT_MAX_BODY_SIZE` | raise to `75M` |
+| Traefik in front of this server | `respondingTimeouts.readTimeout` 60 s for a whole request, body included | raise for slow connections |
+
+**Zammad's limit is the one you will hit first.** A file travels to Zammad as
+base64, which adds a third, so the factory setting stops files above roughly
+37 MB. This server then reports a 413, nothing is sent, and the upload stays
+usable.
+
+**Traefik's read timeout** belongs to the entry point, so it is set in Traefik's
+static configuration and not through a container label. 50 MiB in 60 seconds
+needs an upstream of about 7 Mbit/s. An nginx in front of this server needs
+`client_max_body_size` raised as well.
+
+**The recipient's mail server** has a limit too. Many refuse messages above
+20 to 25 MB, and Zammad learns about it only after the article exists.
+
+What to know when running it:
+
+* **One instance only.** Open uploads live in the memory and on the disk of one
+  process. A second replica would not know them.
+* **Restarts are fine.** Open uploads survive a restart of the same container;
+  expired files are removed at start. Recreating the container drops them, and
+  the agent asks for a new address. A stop waits for a message that is just being
+  sent, up to `stop_grace_period: 330s` in the bundled compose files. Set it in
+  your own as well: Docker's default of 10 s can cut a send off after Zammad has
+  accepted it, and the file then still looks unsent.
+* **Disk space** is needed in `UPLOAD_DIR` only. Each open slot holds at most one
+  finished file and one still arriving, so the ceiling is users ×
+  `UPLOAD_MAX_PENDING_PER_USER` × 2 × `UPLOAD_MAX_BYTES`. In practice it is a few
+  files at a time. A transfer still running when its slot expires is cut off.
+* **The address is the credential.** This server cuts it out of its own logs, at
+  every log level, and out of Sentry events. A proxy in front that writes access
+  logs records it in full; it is worthless once the slot expired or was used.
+* **Rate limiting** follows the `RATE_LIMITER_*` settings, counted per client
+  address.
 
 ---
 

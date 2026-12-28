@@ -152,6 +152,52 @@ class Settings(BaseMcpSettings):
         ),
     )
 
+    # ── File upload slots ────────────────────────────────────────────────────
+    # Files that reach the server over HTTP instead of through the model. They
+    # have limits of their own because they cost something else: an upload is
+    # streamed from disk to Zammad and never held in memory, while the transfer
+    # limit above bounds files this process has to hold whole.
+    upload_enabled: bool = Field(
+        default=True,
+        description=(
+            "Offer request_file_upload / get_file_upload and the /uploads routes. "
+            "Has no effect when ZAMMAD_ATTACHMENT_UPLOAD_ENABLED is false."
+        ),
+    )
+    upload_max_bytes: int = Field(
+        default=50 * 1024 * 1024,
+        ge=1,
+        le=1024 * 1024 * 1024,
+        description="Largest single uploaded file, in decoded bytes.",
+    )
+    upload_max_total_bytes_per_message: int = Field(
+        default=50 * 1024 * 1024,
+        ge=1,
+        le=1024 * 1024 * 1024,
+        description="Max decoded size of all uploads in one message.",
+    )
+    upload_ttl_seconds: int = Field(
+        default=900, ge=30, le=86_400, description="Lifetime of an upload slot."
+    )
+    upload_max_pending_per_user: int = Field(
+        default=20, ge=1, le=1000, description="Open upload slots per user."
+    )
+    upload_dir: str | None = Field(
+        default=None,
+        description="Where uploads wait. Unset = a directory below the system's temp dir.",
+    )
+    upload_public_base_url: HttpUrl | None = Field(
+        default=None,
+        description="Base of the upload addresses. Unset = PUBLIC_BASE_URL.",
+    )
+
+    @field_validator("upload_dir", "upload_public_base_url", mode="before")
+    @classmethod
+    def _empty_means_unset(cls, value: object) -> object:
+        # Compose passes `${UPLOAD_DIR:-}` through as "". As a path that would
+        # be the working directory.
+        return None if isinstance(value, str) and not value.strip() else value
+
     # ── Zammad OAuth2 (AUTH_MODE=zammad) ──────────────────────────────────────
     zammad_oauth_client_id: str | None = None
     zammad_oauth_client_secret: SecretStr | None = None
@@ -254,6 +300,11 @@ class Settings(BaseMcpSettings):
                 "ZAMMAD_ATTACHMENT_MAX_TRANSFER_BYTES, otherwise a single file "
                 "at the per-file limit can never be attached."
             )
+        if self.upload_max_total_bytes_per_message < self.upload_max_bytes:
+            raise ValueError(
+                "UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE must be >= UPLOAD_MAX_BYTES, "
+                "otherwise a file at the per-file limit can be uploaded but never sent."
+            )
         if self.auth_mode is AuthMode.NONE:
             if not _has_value(self.zammad_api_token):
                 raise ValueError(
@@ -316,6 +367,15 @@ class Settings(BaseMcpSettings):
                 )
 
     # ── Convenience accessors ──────────────────────────────────────────────────
+
+    @property
+    def file_uploads_active(self) -> bool:
+        """Whether upload slots can work here: allowed, and with a route to them."""
+        return (
+            self.upload_enabled
+            and self.zammad_attachment_upload_enabled
+            and self.mcp_transport != "stdio"
+        )
 
     @property
     def zammad_api_base(self) -> str:

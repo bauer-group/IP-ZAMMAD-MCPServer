@@ -215,3 +215,54 @@ def test_article_limit_below_the_transfer_limit_is_rejected(base_none_env) -> No
 def test_uploads_can_be_switched_off(base_none_env) -> None:  # type: ignore[no-untyped-def]
     base_none_env.setenv("ZAMMAD_ATTACHMENT_UPLOAD_ENABLED", "false")
     assert Settings().zammad_attachment_upload_enabled is False
+
+
+# ── file upload slots ────────────────────────────────────────────────────────
+
+
+def test_upload_slots_have_the_documented_defaults(base_none_env) -> None:  # type: ignore[no-untyped-def]
+    base_none_env.delenv("UPLOAD_DIR")
+    settings = Settings()
+    assert settings.upload_enabled is True
+    assert settings.upload_max_bytes == 50 * 1024 * 1024
+    assert settings.upload_max_total_bytes_per_message == 50 * 1024 * 1024
+    assert settings.upload_ttl_seconds == 900
+    assert settings.upload_max_pending_per_user == 20
+    assert settings.upload_dir is None
+    assert settings.upload_public_base_url is None
+
+
+def test_empty_compose_values_mean_unset(base_none_env) -> None:  # type: ignore[no-untyped-def]
+    """`${UPLOAD_DIR:-}` arrives as "", and Path("") is the working directory."""
+    base_none_env.setenv("UPLOAD_DIR", "")
+    base_none_env.setenv("UPLOAD_PUBLIC_BASE_URL", "")
+    settings = Settings()
+    assert settings.upload_dir is None
+    assert settings.upload_public_base_url is None
+
+
+def test_a_message_limit_below_the_file_limit_is_rejected(base_none_env) -> None:  # type: ignore[no-untyped-def]
+    base_none_env.setenv("UPLOAD_MAX_BYTES", str(60 * 1024 * 1024))
+    with pytest.raises(ValueError, match="UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE"):
+        Settings()
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "50MB"])
+def test_an_unusable_upload_limit_stops_the_boot(base_none_env, value: str) -> None:  # type: ignore[no-untyped-def]
+    base_none_env.setenv("UPLOAD_MAX_BYTES", value)
+    with pytest.raises(ValueError, match="upload_max_bytes"):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("UPLOAD_ENABLED", "false"),
+        ("ZAMMAD_ATTACHMENT_UPLOAD_ENABLED", "false"),
+        ("MCP_TRANSPORT", "stdio"),  # no HTTP server, so nowhere to send a file
+    ],
+)
+def test_upload_slots_are_off_when_they_cannot_work(base_none_env, name: str, value: str) -> None:  # type: ignore[no-untyped-def]
+    assert Settings().file_uploads_active is True
+    base_none_env.setenv(name, value)
+    assert Settings().file_uploads_active is False

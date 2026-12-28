@@ -34,6 +34,44 @@ summarised near the end, and `CHANGELOG.md` has the complete list.
 
 ---
 
+## 6.2.0
+
+Files reach a ticket without passing through the model. The surface grows from
+77 to 79 tools.
+
+### `request_file_upload`, `get_file_upload` and the `upload_id` source
+
+Existing files had to be typed into `data_base64`, which no model gets through
+for anything beyond a few kilobytes. `request_file_upload` now returns a
+one-time address, the file is sent there over HTTP, and `attachments` takes
+`{"upload_id": "…"}` as a fourth source on `reply_to_customer`,
+`add_internal_note` and `create_ticket`. The three existing sources and their
+limits are unchanged. How it is used is in the
+[cookbook](cookbook.md#attach-a-file-that-already-exists), why it is built this
+way in [ADR 0003](adr/0003-file-upload-slots.md).
+
+**What to do:**
+
+* **Nothing** to switch it on. It is on by default, on the public address the
+  server already has.
+* **For files above roughly 37 MB**, raise Zammad's own body limit
+  ([operations.md](operations.md#file-uploads)).
+* **To keep it off**, set `UPLOAD_ENABLED=false`. If you already run with
+  `ZAMMAD_ATTACHMENT_UPLOAD_ENABLED=false`, uploads stay off too.
+* **If you maintain your own compose file**, pass the `UPLOAD_*` variables
+  through and set `stop_grace_period: 330s`. The bundled files do both.
+* **If you run several replicas**, set `UPLOAD_ENABLED=false`: an upload is
+  known only to the instance that received it.
+
+### `ZAMMAD_ATTACHMENT_*` now reaches the container
+
+The bundled compose files never passed these five variables through, so setting
+them in `.env` had no effect. They do now. **What to do:** check whether your
+`.env` contains values that were ignored so far, because they take effect with
+this release.
+
+---
+
 ## 6.1.0
 
 `content_type` reaches the three tools that write an article as part of a ticket

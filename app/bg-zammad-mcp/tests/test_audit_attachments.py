@@ -72,3 +72,9 @@ def test_an_entry_without_a_filename_still_counts() -> None:
     )
     assert fields["attachment_count"] == 1
     assert fields["attachment_filenames"] == ["<unnamed>"]
+
+
+def test_an_upload_is_named_by_its_id() -> None:
+    """Its filename sits in the slot; the id leads to the uploads.attached event."""
+    fields = identifiers({"ticket_id": 1, "attachments": [{"upload_id": "up_0123456789abcdef"}]})
+    assert fields["attachment_filenames"] == ["up_0123456789abcdef"]

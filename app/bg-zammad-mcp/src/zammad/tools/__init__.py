@@ -30,10 +30,12 @@ class ToolContext(Protocol):
     ``zammad.errors.ZammadError`` on any non-2xx response. ``request_raw``
     returns the undecoded ``httpx.Response`` for callers that must not lose
     bytes — attachments, and nothing else. Its return type stays ``Any`` so
-    this module keeps its zero imports.
+    this module keeps its zero imports, and so does ``uploads``, the server's
+    ``UploadStore``.
     """
 
     settings: Any
+    uploads: Any
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any: ...
 

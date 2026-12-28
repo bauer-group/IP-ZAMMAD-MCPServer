@@ -42,11 +42,17 @@ class _DecodingCtx:
     own ``ctx.request`` already returns the untouched ``httpx.Response``, so the
     bytes were always reachable; only this shim hid them. Attachments are the
     single caller.
+
+    ``uploads`` is the store behind the upload slots, shared with the HTTP
+    routes that fill them.
     """
 
     def __init__(self, ctx: Any) -> None:
+        from zammad.upload_store import store_from_settings
+
         self._ctx = ctx
         self.settings = ctx.settings
+        self.uploads = store_from_settings(ctx.settings)
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         from zammad.errors import from_status
@@ -92,6 +98,7 @@ _MODULE_TAGS: dict[str, set[str]] = {
     "checklists": {"tickets"},
     "time_accounting": {"tickets", "reporting"},
     "attachments": {"tickets", "communication"},
+    "file_uploads": {"tickets", "communication"},
     "history": {"tickets", "audit"},
     "knowledge": {"knowledge"},
     "ai": {"knowledge", "ai"},
@@ -138,9 +145,36 @@ class _Tagging:
         return self._mcp.add_tool(tool)
 
 
+def _start_uploads(mcp: Any, shim: _DecodingCtx) -> None:
+    """Open the upload store and mount its routes, if this deployment has any."""
+    settings = shim.settings
+    if settings is None or not settings.file_uploads_active:
+        return
+    import upload_routes
+
+    store = shim.uploads
+    store.start()
+    upload_routes.register(mcp, store, settings)
+    logger.info(
+        "uploads.enabled",
+        max_bytes=store.max_bytes,
+        max_total_bytes_per_message=store.max_total_bytes,
+        ttl_seconds=store.ttl_seconds,
+        directory=str(store.directory),
+        base_url=store.public_base_url,
+    )
+    if settings.environment == "production" and not store.public_base_url.startswith("https://"):
+        logger.warning(
+            "uploads.not_https",
+            base_url=store.public_base_url,
+            hint="upload addresses are credentials and would travel in clear text",
+        )
+
+
 def register(mcp: Any, ctx: Any) -> int:
     """``tools.source: python`` entrypoint — register the Zammad tool surface."""
     shim = _DecodingCtx(ctx)
+    _start_uploads(mcp, shim)
 
     from zammad.tools import (
         ai,
@@ -149,6 +183,7 @@ def register(mcp: Any, ctx: Any) -> int:
         bulk,
         checklists,
         fields,
+        file_uploads,
         groups,
         history,
         knowledge,
@@ -178,6 +213,7 @@ def register(mcp: Any, ctx: Any) -> int:
         checklists,
         time_accounting,
         attachments,
+        file_uploads,
         history,
         knowledge,
         ai,

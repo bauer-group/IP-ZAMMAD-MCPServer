@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<title>Datei hochladen · BAUER GROUP</title>
+<!-- Nothing here is loaded from another host: the address of this page is a
+     credential. Placeholders are filled by upload_routes.py (string.Template). -->
+<style nonce="$nonce">
+  :root {
+    color-scheme: light dark;
+    --page: #F0EDEA; --card: #FFFFFF; --subtle: #F9F8F6; --line: #E0DBD6; --edge: #887F78;
+    --ink: #231F1C; --soft: #524B45; --accent: #C2570A; --accent-ink: #FFFFFF;
+    --ok-bg: #DCFCE7; --ok: #14532D; --bad-bg: #FEE2E2; --bad: #7F1D1D;
+    --note-bg: #FFEDD5; --note: #7C3A0A;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #231F1C; --card: #2E2925; --subtle: #3A3430; --line: #524B45; --edge: #A69E97;
+      --ink: #F9F8F6; --soft: #C4BDB7; --accent: #FB923C; --accent-ink: #231F1C;
+      --ok-bg: #14532D; --ok: #DCFCE7; --bad-bg: #7F1D1D; --bad: #FEE2E2;
+      --note-bg: #7C3A0A; --note: #FFEDD5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: clamp(.75rem, 6vh, 5rem) .75rem;
+    background: var(--page); color: var(--ink);
+    font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main {
+    max-width: 34rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 2.25rem);
+    background: var(--card); border-radius: 16px; border-top: 4px solid var(--accent);
+    box-shadow: 0 12px 32px rgb(35 31 28 / .12);
+  }
+  header { display: flex; align-items: center; gap: .875rem; margin-bottom: 1.5rem; }
+  header img { width: 2.75rem; height: 2.75rem; }
+  h1 { margin: 0; font-size: 1.375rem; line-height: 1.25; letter-spacing: -.01em; }
+  header p { margin: .125rem 0 0; color: var(--soft); font-size: .9375rem; }
+  dl {
+    display: grid; grid-template-columns: auto 1fr; gap: .375rem 1rem; margin: 0 0 1.5rem;
+    padding: 1rem; background: var(--subtle); border-radius: 10px; font-size: .9375rem;
+  }
+  dt { color: var(--soft); }
+  dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .drop {
+    display: block; padding: 1.75rem 1rem; text-align: center; cursor: pointer;
+    border: 2px dashed var(--edge); border-radius: 12px;
+  }
+  .drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); background: var(--subtle); }
+  .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .drop strong { display: block; overflow-wrap: anywhere; }
+  .drop span { color: var(--soft); font-size: .9375rem; }
+  .drop input { display: block; margin: .875rem auto 0; max-width: 100%; color: inherit; font: inherit; }
+  .js .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  button {
+    width: 100%; margin-top: 1rem; padding: .8125rem 1rem; border: 0; border-radius: 10px;
+    background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 650; cursor: pointer;
+  }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  progress { width: 100%; height: .625rem; margin-top: 1rem; accent-color: var(--accent); }
+  .box { margin: 1rem 0 0; padding: .875rem 1rem; border-radius: 10px; }
+  .ok { background: var(--ok-bg); color: var(--ok); }
+  .bad { background: var(--bad-bg); color: var(--bad); }
+  .note { background: var(--note-bg); color: var(--note); }
+  [hidden], body[data-state="gone"] .live, body[data-state="open"] .static { display: none !important; }
+  body[data-state="done"] .static.bad, body:not([data-state="done"]) .static.ok { display: none; }
+</style>
+</head>
+<body data-state="$state" data-max="$max_bytes" data-reasons="$reasons">
+<main>
+  <header>
+    <img src="/logo.svg" alt="">
+    <div>
+      <h1>Datei hochladen</h1>
+      <p>Anhang für ein Ticket</p>
+    </div>
+  </header>
+
+  <div class="live" id="live">
+    <dl>
+      <dt>Dateiname</dt><dd id="expected">$filename</dd>
+      <dt>Höchstens</dt><dd>$max_size</dd>
+      <dt>Gültig bis</dt><dd><time id="expires" datetime="$expires_at">$expires_text</time></dd>
+    </dl>
+    <form id="form" method="post" enctype="multipart/form-data">
+      <label class="drop" id="drop">
+        <strong id="chosen">Datei auswählen</strong>
+        <span id="hint">oder hierher ziehen</span>
+        <input type="file" name="file" id="file" required>
+      </label>
+      <p class="box note" id="renamed" hidden></p>
+      <button id="send">Hochladen</button>
+      <progress id="progress" max="1" value="0" aria-label="Fortschritt" hidden></progress>
+    </form>
+  </div>
+
+  <p class="box ok static">Die Datei liegt bereit. Gib im Chat Bescheid, dass du fertig bist.</p>
+  <p class="box bad static">$reason</p>
+  <p class="box" id="result" role="status" hidden></p>
+</main>
+
+<script nonce="$nonce">
+(function () {
+  "use strict";
+  var el = function (id) { return document.getElementById(id); };
+  var body = document.body;
+  if (body.dataset.state === "gone") { return; }
+  body.classList.add("js");
+  // A dropped file never reaches the input, so its "required" would block the
+  // form without a word. The disabled button does that job here.
+  el("form").noValidate = true;
+
+  var expires = new Date(el("expires").dateTime);
+  el("expires").textContent = expires.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr";
+
+  var max = Number(body.dataset.max), input = el("file"), button = el("send"), file = null;
+  button.disabled = true;
+
+  function say(kind, text) {
+    el("result").className = "box " + kind;
+    el("result").textContent = text;
+    el("result").hidden = !text;
+  }
+  function extension(name) {
+    var dot = name.lastIndexOf(".");
+    return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  }
+  function size(bytes) {
+    return bytes < 1048576 ? Math.ceil(bytes / 1024) + " KB"
+      : (bytes / 1048576).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " MB";
+  }
+  function choose(next) {
+    if (!next) { return; }
+    file = next;
+    body.dataset.state = "open";
+    say("", "");
+    el("chosen").textContent = file.name;
+    el("hint").textContent = size(file.size) + " · andere Datei auswählen";
+    // The attachment keeps the announced name. With another type behind it the
+    // customer could not open the file, and nobody else gets to notice.
+    var expected = el("expected").textContent, differs = extension(expected) !== extension(file.name);
+    el("renamed").hidden = !differs;
+    el("renamed").textContent = differs
+      ? "Der Dateityp passt nicht zum erwarteten Namen. Im Ticket heißt die Datei „" + expected + "“." : "";
+    button.disabled = file.size > max || file.size === 0;
+    if (file.size > max) { say("bad", "Die Datei ist mit " + size(file.size) + " zu groß."); }
+    if (file.size === 0) { say("bad", "Die Datei ist leer."); }
+  }
+
+  input.addEventListener("change", function () { choose(input.files[0]); });
+  ["dragover", "dragleave", "drop"].forEach(function (name) {
+    el("drop").addEventListener(name, function (event) {
+      event.preventDefault();
+      el("drop").classList.toggle("over", name === "dragover");
+      if (name === "drop" && !input.disabled) { choose(event.dataTransfer.files[0]); }
+    });
+  });
+
+  var reasons = JSON.parse(body.dataset.reasons);
+  function finish(kind, text) {
+    el("progress").hidden = true;
+    input.disabled = false;
+    button.disabled = false;
+    button.textContent = kind === "ok" ? "Datei ersetzen" : "Noch einmal versuchen";
+    say(kind, text);
+  }
+  el("form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (!file) { return; }
+    var data = new FormData(), request = new XMLHttpRequest();
+    data.append("file", file);
+    input.disabled = button.disabled = true;
+    button.textContent = "Wird hochgeladen …";
+    say("", "");
+    el("progress").value = 0;
+    el("progress").hidden = false;
+    request.upload.onprogress = function (step) {
+      if (step.lengthComputable) { el("progress").value = step.loaded / step.total; }
+    };
+    request.onload = function () {
+      if (request.status === 201) {
+        finish("ok", "Die Datei liegt bereit. Gib im Chat Bescheid, dass du fertig bist.");
+      } else {
+        finish("bad", reasons[request.status] || "Der Server hat die Datei nicht angenommen (" + request.status + ").");
+        // Trying again cannot help once the link itself is gone.
+        el("live").hidden = request.status === 404 || request.status === 410;
+      }
+    };
+    request.onerror = function () { finish("bad", "Die Verbindung wurde unterbrochen."); };
+    request.open("POST", location.href);
+    request.setRequestHeader("Accept", "application/json");
+    request.send(data);
+  });
+})();
+</script>
+</body>
+</html>

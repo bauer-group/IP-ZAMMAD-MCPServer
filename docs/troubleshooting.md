@@ -141,6 +141,30 @@ can't reach the Zammad host. Common causes:
   container resolves it to a private IP (or vice versa).
 - A firewall blocks the outbound connection.
 
+## A file upload fails
+
+The answer to the upload, or the error of the tool, names the reason:
+
+| What you see | Meaning | What to do |
+| --- | --- | --- |
+| `413` while uploading, "exceeds the limit of … bytes" | The file is over `UPLOAD_MAX_BYTES`. | Raise it, together with `UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE`. |
+| "Zammad rejected the article (413)" | The upload worked, Zammad's nginx refused the request. | Raise `NGINX_CLIENT_MAX_BODY_SIZE` on the Zammad side, see [operations.md](operations.md#file-uploads). |
+| `413` as an HTML page | A proxy in front of this server refused the file. | Raise that proxy's body limit. |
+| `404` | Wrong or cut-off address. | Copy it completely, or request a new one. |
+| `409` | The file is being sent right now, or a newer upload to the same address replaced this one. | Check with `get_file_upload`. |
+| `410` | Expired, or already attached. | Request a new one. |
+| `422` | The checksum differs from the announced one. | Send the right file; the address stays valid. |
+| `429` | Too many requests from one address. | Wait a moment; see `RATE_LIMITER_*`. |
+| The connection drops after a minute | Traefik's `readTimeout`. | See [operations.md](operations.md#file-uploads). |
+| "It is unknown whether the article was created" | Zammad did not answer in time, or answered with a 5xx. | Look at the ticket before trying again, or the customer gets the file twice. |
+| `403 Forbidden Origin` on a local server, browser without JavaScript | FastMCP checks the origin when bound to `127.0.0.1`. | Allow JavaScript, or use `curl`. Does not occur in a container. |
+
+An agent in a cloud sandbox may be unable to reach your server at all. It then
+has to give you `browser_url`, and the upload runs from your own browser.
+
+If `request_file_upload` is missing from the tool list, uploads are off:
+`UPLOAD_ENABLED`, `ZAMMAD_ATTACHMENT_UPLOAD_ENABLED`, or `MCP_TRANSPORT=stdio`.
+
 ## "401 Unauthorized" from Zammad on every call
 
 The token format is wrong. Zammad has two acceptable formats:

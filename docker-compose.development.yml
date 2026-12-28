@@ -24,6 +24,9 @@ services:
     container_name: ${STACK_NAME:-bg-zammad-mcp}
     hostname: ${STACK_NAME:-bg-zammad-mcp}
     restart: unless-stopped
+    # Only used while a message with uploads is on its way to Zammad, which may
+    # take up to 300 s. Killed halfway, the file could reach the customer twice.
+    stop_grace_period: 330s
     <<: *logging
 
     environment:
@@ -84,6 +87,13 @@ services:
       ZAMMAD_ATTACHMENT_MAX_TEXT_BYTES: ${ZAMMAD_ATTACHMENT_MAX_TEXT_BYTES:-262144}
       ZAMMAD_ATTACHMENT_MAX_BLOB_BYTES: ${ZAMMAD_ATTACHMENT_MAX_BLOB_BYTES:-2097152}
       ZAMMAD_ATTACHMENT_UPLOAD_ENABLED: ${ZAMMAD_ATTACHMENT_UPLOAD_ENABLED:-true}
+      UPLOAD_ENABLED: ${UPLOAD_ENABLED:-true}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-52428800}
+      UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE: ${UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE:-52428800}
+      UPLOAD_TTL_SECONDS: ${UPLOAD_TTL_SECONDS:-900}
+      UPLOAD_MAX_PENDING_PER_USER: ${UPLOAD_MAX_PENDING_PER_USER:-20}
+      UPLOAD_DIR: ${UPLOAD_DIR:-}
+      UPLOAD_PUBLIC_BASE_URL: ${UPLOAD_PUBLIC_BASE_URL:-}
 
       RATE_LIMITER_ENABLED: ${RATE_LIMITER_ENABLED:-false}
       RATE_LIMITER_MAX_REQUESTS_PER_SECOND: ${RATE_LIMITER_MAX_REQUESTS_PER_SECOND:-10}
