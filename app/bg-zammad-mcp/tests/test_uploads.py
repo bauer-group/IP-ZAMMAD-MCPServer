@@ -198,7 +198,7 @@ async def test_the_article_total_is_enforced_across_files() -> None:
 
 @pytest.mark.parametrize("filename", ["setup.exe", "run.BAT", "tool.ps1", "app.jar"])
 async def test_executable_extensions_are_refused(filename: str) -> None:
-    with pytest.raises(ToolError, match="executable"):
+    with pytest.raises(ToolError, match="BLOCKED_EXTENSIONS"):
         await uploads.build_attachment_payload(
             Ctx(), [AttachmentInput(filename=filename, text="harmless looking")]
         )
@@ -214,7 +214,7 @@ DISGUISED = ["makro.js.", "makro.js ", "makro.js. .", "makro.js\u200b", "makro.j
 async def test_a_disguised_extension_is_still_an_extension(
     filename: str, source: dict[str, str]
 ) -> None:
-    with pytest.raises(ToolError, match="executable type"):
+    with pytest.raises(ToolError, match=r"does not attach \.js files"):
         await uploads.build_attachment_payload(
             Ctx(), [AttachmentInput(filename=filename, **source)]
         )
@@ -231,7 +231,7 @@ async def test_a_copied_file_cannot_disguise_its_extension(filename: str, rename
         filename=filename if renamed else None,
         copy_from=CopyRef(ticket_id=1, article_id=91, attachment_id=7),
     )
-    with pytest.raises(ToolError, match="executable type"):
+    with pytest.raises(ToolError, match=r"does not attach \.js files"):
         await uploads.build_attachment_payload(ctx, [item])
 
 
@@ -274,7 +274,42 @@ async def test_the_denylist_applies_to_copied_files_too() -> None:
         responses=[_source_article("tool.exe", "application/octet-stream")],
         raw_responses=[_raw(b"MZ\x90\x00")],
     )
-    with pytest.raises(ToolError, match="executable"):
+    with pytest.raises(ToolError, match=r"does not attach \.exe files"):
         await uploads.build_attachment_payload(
             ctx, [AttachmentInput(copy_from=CopyRef(ticket_id=1, article_id=91, attachment_id=7))]
         )
+
+
+# ── the block list is a setting ──────────────────────────────────────────────
+
+PROGRAM = base64.b64encode(b"MZ\x90\x00" + b"\x00" * 64).decode()
+
+
+async def _attach(blocked: Any, **item: Any) -> str:
+    ctx = Ctx(zammad_attachment_blocked_extensions=blocked)
+    payload = await uploads.build_attachment_payload(ctx, [AttachmentInput(**item)])
+    assert payload is not None
+    return str(payload[0]["filename"])
+
+
+async def test_a_configured_list_replaces_the_built_in_one() -> None:
+    blocked = frozenset({".exe", ".gz"})
+    assert await _attach(blocked, filename="makro.js", text="x") == "makro.js"
+    with pytest.raises(ToolError, match=r"does not attach \.gz files"):
+        await _attach(blocked, filename="Backup.TAR.GZ", text="x")
+    with pytest.raises(ToolError, match="Windows executable"):
+        await _attach(blocked, filename="harmlos.txt", data_base64=PROGRAM)
+
+
+async def test_allowing_exe_also_allows_its_content() -> None:
+    """Otherwise the setting would promise something the next check takes back."""
+    blocked = frozenset({".js"})
+    assert await _attach(blocked, filename="setup.exe", data_base64=PROGRAM) == "setup.exe"
+    with pytest.raises(ToolError, match=r"does not attach \.js files"):
+        await _attach(blocked, filename="makro.js", text="x")
+
+
+async def test_an_empty_set_blocks_nothing_and_none_means_the_default() -> None:
+    assert await _attach(frozenset(), filename="setup.exe", data_base64=PROGRAM) == "setup.exe"
+    with pytest.raises(ToolError, match=r"does not attach \.exe files"):
+        await _attach(None, filename="setup.exe", text="x")

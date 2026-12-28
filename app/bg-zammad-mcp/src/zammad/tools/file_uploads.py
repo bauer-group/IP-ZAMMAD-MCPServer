@@ -17,7 +17,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from ..upload_store import UploadError, UploadStore, iso_utc
-from ..uploads import clean_filename, current_owner, reject_executables
+from ..uploads import clean_filename, current_owner, reject_blocked
 from . import ToolContext
 from ._uploads_wiring import file_uploads_enabled
 
@@ -92,7 +92,7 @@ def register(mcp: FastMCP, ctx: ToolContext) -> int:
         if not name:
             raise ToolError(f"{filename!r} contains no usable file name.")
         # Before anybody uploads anything: the send would refuse it anyway.
-        reject_executables(name, b"")
+        reject_blocked(ctx, name, b"")
         uploads = store()
         try:
             if size_bytes is not None and size_bytes > uploads.max_bytes:

@@ -69,6 +69,8 @@ FALLBACK_MAX_ARTICLE_BYTES: Final = 25 * 1024 * 1024
 # Deliberately asymmetric with the read path, which happily returns a .js file
 # as text. Reading what a customer sent is not the risk; re-sending an
 # executable under the helpdesk's name is.
+#
+# This is the default. ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS replaces it.
 DENIED_EXTENSIONS: Final = frozenset(
     {
         ".bat",
@@ -209,14 +211,23 @@ def _limits(ctx: ToolContext) -> tuple[int, int]:
     )
 
 
-def reject_executables(filename: str, data: bytes) -> None:
+def reject_blocked(ctx: ToolContext, filename: str, data: bytes) -> None:
+    """Refuse a file whose extension, or whose content, is on the block list."""
+    configured = getattr(
+        getattr(ctx, "settings", None), "zammad_attachment_blocked_extensions", None
+    )
+    blocked = configured if isinstance(configured, frozenset) else DENIED_EXTENSIONS
     lowered = filename.lower()
-    for extension in DENIED_EXTENSIONS:
+    for extension in blocked:
         if lowered.endswith(extension):
             raise ToolError(
-                f"Refusing to attach {filename!r}: {extension} is an executable type. "
-                "This server does not attach executables to tickets."
+                f"Refusing to attach {filename!r}: this server does not attach {extension} "
+                "files to tickets (ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS)."
             )
+    # The content check exists to catch a renamed .exe. Whoever allows .exe wants
+    # programs to go out, and they all start like this.
+    if ".exe" not in blocked:
+        return
     for signature, description in DENIED_MAGIC:
         if data.startswith(signature):
             raise ToolError(
@@ -301,10 +312,10 @@ async def _resolve(ctx: ToolContext, item: InlineAttachmentInput) -> tuple[str, 
 
 
 def _resolve_upload(
-    store: UploadStore, item: AttachmentInput, record: UploadRecord
+    ctx: ToolContext, item: AttachmentInput, record: UploadRecord
 ) -> tuple[str, FilePart, str]:
     """An upload stays on disk; only its first bytes are looked at here."""
-    path = store.path_of(record)
+    path = ctx.uploads.path_of(record)
     try:
         with path.open("rb") as handle:
             head = handle.read(_HEAD_BYTES)
@@ -313,7 +324,7 @@ def _resolve_upload(
             f"The file of upload {record.upload_id} is gone. Call request_file_upload again."
         ) from exc
     filename = _requested_name(item) or record.filename
-    reject_executables(filename, head)
+    reject_blocked(ctx, filename, head)
     mime = (
         item.mime_type
         or record.mime_type
@@ -355,7 +366,7 @@ async def build_attachment_payload(
         if upload_id is not None:
             # Size limits for uploads were enforced when they were received and
             # when they were claimed.
-            filename, part, mime = _resolve_upload(ctx.uploads, item, (uploads or {})[upload_id])
+            filename, part, mime = _resolve_upload(ctx, item, (uploads or {})[upload_id])
             payload.append({"filename": filename, "data": part, "mime-type": mime})
             continue
         filename, data, mime = await _resolve(ctx, item)
@@ -364,7 +375,7 @@ async def build_attachment_payload(
                 f"Attachment {filename!r} is {len(data)} bytes, over the {per_file} "
                 "byte transfer limit (ZAMMAD_ATTACHMENT_MAX_TRANSFER_BYTES)."
             )
-        reject_executables(filename, data)
+        reject_blocked(ctx, filename, data)
         total += len(data)
         if total > per_article:
             raise ToolError(
@@ -528,5 +539,5 @@ __all__ = [
     "clean_filename",
     "current_owner",
     "post_article",
-    "reject_executables",
+    "reject_blocked",
 ]

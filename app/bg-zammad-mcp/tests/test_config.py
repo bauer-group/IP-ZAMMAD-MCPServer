@@ -7,9 +7,12 @@ Zammad-specific convenience accessors and role-list parsing.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from config import ZAMMAD_OAUTH_SCOPE, AuthMode, Settings
+from zammad.uploads import DENIED_EXTENSIONS
 
 # ── valid construction ───────────────────────────────────────────────────────
 
@@ -215,6 +218,45 @@ def test_article_limit_below_the_transfer_limit_is_rejected(base_none_env) -> No
 def test_uploads_can_be_switched_off(base_none_env) -> None:  # type: ignore[no-untyped-def]
     base_none_env.setenv("ZAMMAD_ATTACHMENT_UPLOAD_ENABLED", "false")
     assert Settings().zammad_attachment_upload_enabled is False
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        ("", None),
+        (" , ", None),
+        ("none", frozenset()),
+        ("NONE", frozenset()),
+        ("exe, .MSI,*.js,7z,", frozenset({".exe", ".msi", ".js", ".7z"})),
+    ],
+)
+def test_blocked_extensions(base_none_env, value, expected) -> None:  # type: ignore[no-untyped-def]
+    """Empty must keep the built-in list: that is what compose passes for unset."""
+    if value is not None:
+        base_none_env.setenv("ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS", value)
+    assert Settings().zammad_attachment_blocked_extensions == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["exe;msi", "exe msi", "exe.msi", "none,exe", '"exe', "*", "a/b", "-exe", "true", "OFF"],
+)
+def test_an_unreadable_block_list_stops_the_boot(base_none_env, value: str) -> None:  # type: ignore[no-untyped-def]
+    """It would match no file, and the check would be off without anybody knowing."""
+    base_none_env.setenv("ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS", value)
+    with pytest.raises(ValueError, match="separated by commas"):
+        Settings()
+
+
+def test_the_documented_block_list_is_the_built_in_one() -> None:
+    """.env.example tells operators to copy the list from there."""
+    found = [p / ".env.example" for p in Path(__file__).parents if (p / ".env.example").is_file()]
+    if not found:
+        pytest.skip("not part of the image the tests also run in")
+    example = found[0].read_text(encoding="utf-8")
+    listed = example.split("the built-in list:")[1].split("\n")[1].strip("# ")
+    assert {f".{name}" for name in listed.split(",")} == DENIED_EXTENSIONS
 
 
 # ── file upload slots ────────────────────────────────────────────────────────

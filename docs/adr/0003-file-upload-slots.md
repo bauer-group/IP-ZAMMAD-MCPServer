@@ -60,7 +60,9 @@ failed connection is reported as not sent.
 ### Why executables stay refused
 
 Slots take any file type except those the write path already refuses. A new
-entrance with weaker rules would make the existing check pointless.
+entrance with weaker rules would make the existing check pointless. Which types
+these are is up to the operator (`ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS`), again
+for all sources at once.
 
 ### Alternatives not taken
 
@@ -75,7 +77,8 @@ entrance with weaker rules would make the existing check pointless.
 ## Consequences
 
 * A second replica needs shared storage and a shared lock first. Until then it
-  has to run with `UPLOAD_ENABLED=false`.
+  has to run with `UPLOAD_ENABLED=false`, which solves the upload part only:
+  MCP sessions live in one process as well (`docs/known-issues.md`).
 * Limits outside this server decide how large a file can really be: Zammad's
   nginx, the proxy in front, and the recipient's mail server.
   `docs/operations.md` lists them.

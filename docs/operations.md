@@ -135,8 +135,9 @@ needs an upstream of about 7 Mbit/s. An nginx in front of this server needs
 
 What to know when running it:
 
-* **One instance only.** Open uploads live in the memory and on the disk of one
-  process. A second replica would not know them.
+* **One instance only.** Open uploads live on the disk of one container and are
+  known to its process only. A second replica would not know them, see
+  [known-issues.md](known-issues.md#this-server-runs-as-a-single-instance).
 * **Restarts are fine.** Open uploads survive a restart of the same container;
   expired files are removed at start. Recreating the container drops them, and
   the agent asks for a new address. A stop waits for a message that is just being
@@ -152,6 +153,34 @@ What to know when running it:
   logs records it in full; it is worthless once the slot expired or was used.
 * **Rate limiting** follows the `RATE_LIMITER_*` settings, counted per client
   address.
+
+---
+
+## Blocked file types
+
+This server refuses to attach programs and scripts, whichever way the file
+arrives. `ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS` changes that:
+
+| Value | Effect |
+| --- | --- |
+| empty or not set | the built-in list applies |
+| `exe,msi,bat` | replaces the built-in list; case and a leading dot do not matter |
+| `none` | nothing is blocked |
+
+The built-in list, ready to copy:
+
+```text
+bat,cmd,com,exe,hta,jar,js,jse,lnk,msi,pif,ps1,reg,scr,vbe,vbs,wsf
+```
+
+To allow one type, copy the list and leave that type out. As long as `exe` is on
+the list, Windows and Linux programs are also recognised by their content, so a
+renamed `.exe` is refused too. A value that cannot be read, such as `exe;msi` or
+`true`, stops the server at start instead of switching the check off unnoticed.
+Only the last part of a name counts: write `gz`, not `tar.gz`.
+
+It is a safeguard against accidents, see
+[known-issues.md](known-issues.md#the-block-list-is-not-a-virus-scanner).
 
 ---
 

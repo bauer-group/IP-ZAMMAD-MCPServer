@@ -370,7 +370,8 @@ Get the `article_id` / `attachment_id` pair from `list_ticket_attachments` on
 the source ticket — guessing them returns 403.
 
 **Two things this deliberately does not do.** Executables are refused, by
-extension and by magic bytes, on every path including `copy_from` — but a
+extension and by magic bytes, on every path including `copy_from`. The list is
+[configurable](operations.md#blocked-file-types). But a
 `.zip` containing an `.exe` passes, so this is a tripwire against the obvious
 accident and not virus scanning. And an operator can switch uploading off
 entirely with `ZAMMAD_ATTACHMENT_UPLOAD_ENABLED=false`, in which case the

@@ -18,6 +18,7 @@ Two trust boundaries:
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Annotated
 
@@ -49,6 +50,12 @@ class ZammadRole(StrEnum):
     ADMIN = "admin"
     AGENT = "agent"
     CUSTOMER = "customer"
+
+
+# What somebody types who expects a switch instead of a list.
+_NOT_AN_EXTENSION = frozenset(
+    {"none", "true", "false", "yes", "no", "on", "off", "null", "default", "0", "1"}
+)
 
 
 def _has_value(value: object) -> bool:
@@ -151,6 +158,39 @@ class Settings(BaseMcpSettings):
             "removed from the tool schemas rather than rejected at call time."
         ),
     )
+
+    zammad_attachment_blocked_extensions: Annotated[frozenset[str] | None, NoDecode] = Field(
+        default=None,
+        description=(
+            "File extensions this server refuses to attach, comma-separated. A list "
+            "replaces the built-in one, 'none' switches the check off, unset or "
+            "empty keeps the built-in list (uploads.DENIED_EXTENSIONS)."
+        ),
+    )
+
+    @field_validator("zammad_attachment_blocked_extensions", mode="before")
+    @classmethod
+    def _parse_extensions(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        entries = [entry.lower() for entry in split_csv(value)]
+        if not entries:
+            # Compose passes an unset variable through as "". Reading that as
+            # "block nothing" would drop the check without anybody asking for it.
+            return None
+        if entries == ["none"]:
+            return frozenset()
+        names = [entry.removeprefix("*").removeprefix(".") for entry in entries]
+        # "exe;msi", "exe.msi" or "true" would each be one extension that no file
+        # has. It would replace the built-in list, and the check would be off.
+        invalid = [n for n in names if n in _NOT_AN_EXTENSION or not re.fullmatch(r"\w[\w-]*", n)]
+        if invalid:
+            raise ValueError(
+                "ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS takes extensions separated by commas "
+                "(exe,msi,js), the single word none to block nothing, or no value for the "
+                f"built-in list. Not understood: {', '.join(map(repr, invalid))}."
+            )
+        return frozenset(f".{name}" for name in names)
 
     # ── File upload slots ────────────────────────────────────────────────────
     # Files that reach the server over HTTP instead of through the model. They

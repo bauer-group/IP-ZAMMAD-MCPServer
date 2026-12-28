@@ -475,17 +475,35 @@ async def test_a_path_in_the_filename_never_reaches_disk_or_zammad(rig: Rig) -> 
 
 
 async def test_executables_are_refused_as_on_every_other_path(rig: Rig) -> None:
-    with pytest.raises(ToolError, match="executable type"):
+    with pytest.raises(ToolError, match=r"does not attach \.exe files"):
         await rig.slot("setup.exe")
-    with pytest.raises(ToolError, match="executable type"):
+    with pytest.raises(ToolError, match=r"does not attach \.js files"):
         await rig.slot("makro.js. ")
     renamed = await rig.uploaded(b"alert(1)", "harmlos.txt")
-    with pytest.raises(ToolError, match="executable type"):
+    with pytest.raises(ToolError, match=r"does not attach \.js files"):
         await rig.reply({"upload_id": renamed, "filename": "makro.js."})
     upload_id = await rig.uploaded(b"MZ\x90\x00" + b"\x00" * 64, "harmlos.txt")
     with pytest.raises(ToolError, match="Windows executable"):
         await rig.reply({"upload_id": upload_id})
     assert rig.zammad.articles == []
+
+
+async def test_uploads_follow_the_configured_block_list(
+    base_none_env: pytest.MonkeyPatch,
+) -> None:
+    base_none_env.setenv("ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS", "pdf")
+    rig = Rig(base_none_env)
+    program = b"MZ\x90\x00" + b"\x00" * 64
+    try:
+        with pytest.raises(ToolError, match=r"does not attach \.pdf files"):
+            await rig.slot("Rechnung.pdf")
+        await rig.reply({"upload_id": await rig.uploaded(program, "setup.exe")})
+        assert rig.zammad.files() == [("setup.exe", program)]
+        upload_id = await rig.uploaded(b"text", "notiz.txt")
+        with pytest.raises(ToolError, match=r"does not attach \.pdf files"):
+            await rig.reply({"upload_id": upload_id, "filename": "notiz.pdf"})
+    finally:
+        rig.store.close()
 
 
 # ── when Zammad says no, or nothing at all ───────────────────────────────────
