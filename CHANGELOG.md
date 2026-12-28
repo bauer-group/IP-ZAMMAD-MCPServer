@@ -4,6 +4,12 @@ All notable changes to this project are documented here. This file is maintained
 automatically by [semantic-release](https://github.com/semantic-release/semantic-release)
 on every release to `main`.
 
+## [6.2.1](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.2.0...v6.2.1) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **attachments:** closed a gap in the executable check ([039707e](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/commit/039707e839b8c3620dda5095ac941bd9965b97ff))
+
 ## [6.2.0](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.1.12...v6.2.0) (2026-12-28)
 
 ### 🚀 Features
