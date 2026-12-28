@@ -4,6 +4,16 @@ All notable changes to this project are documented here. This file is maintained
 automatically by [semantic-release](https://github.com/semantic-release/semantic-release)
 on every release to `main`.
 
+## [6.2.0](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.1.12...v6.2.0) (2026-12-28)
+
+### 🚀 Features
+
+* **attachments:** added file uploads for ticket attachments ([c7cb45d](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/commit/c7cb45d54c6ce7895ba927463ab3e11dfc99e5a7))
+
+### 🐛 Bug Fixes
+
+* **docker:** passed the attachment settings to the container ([7f226eb](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/commit/7f226eb9057e874ce0a5bab7ed846c17f2d3c044))
+
 ## [6.1.12](https://github.com/bauer-group/IP-ZAMMAD-MCPServer/compare/v6.1.11...v6.1.12) (2026-12-17)
 
 ### 🔧 Maintenance
