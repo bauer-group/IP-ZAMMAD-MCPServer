@@ -204,6 +204,62 @@ async def test_executable_extensions_are_refused(filename: str) -> None:
         )
 
 
+# Windows drops trailing dots and spaces when it saves a file, so each of these
+# is a script again on the customer's disk.
+DISGUISED = ["makro.js.", "makro.js ", "makro.js. .", "makro.js\u200b", "makro.js\n", "makro.js/"]
+
+
+@pytest.mark.parametrize("filename", DISGUISED[:-1])
+@pytest.mark.parametrize("source", [{"text": "x"}, {"data_base64": "eA=="}])
+async def test_a_disguised_extension_is_still_an_extension(
+    filename: str, source: dict[str, str]
+) -> None:
+    with pytest.raises(ToolError, match="executable type"):
+        await uploads.build_attachment_payload(
+            Ctx(), [AttachmentInput(filename=filename, **source)]
+        )
+
+
+@pytest.mark.parametrize("renamed", [True, False])
+@pytest.mark.parametrize("filename", DISGUISED[:-1])
+async def test_a_copied_file_cannot_disguise_its_extension(filename: str, renamed: bool) -> None:
+    ctx = Ctx(
+        responses=[_source_article("notiz.txt" if renamed else filename, "text/plain")],
+        raw_responses=[_raw(b"alert(1)", "text/plain")],
+    )
+    item = AttachmentInput(
+        filename=filename if renamed else None,
+        copy_from=CopyRef(ticket_id=1, article_id=91, attachment_id=7),
+    )
+    with pytest.raises(ToolError, match="executable type"):
+        await uploads.build_attachment_payload(ctx, [item])
+
+
+async def test_the_name_zammad_gets_is_the_name_that_was_checked() -> None:
+    payload = await uploads.build_attachment_payload(
+        Ctx(), [AttachmentInput(filename="../berichte/werte.csv. ", text="a;b")]
+    )
+    assert payload is not None
+    assert (payload[0]["filename"], payload[0]["mime-type"]) == ("werte.csv", "text/csv")
+
+
+@pytest.mark.parametrize("filename", [DISGUISED[-1], "..", " . "])
+async def test_a_filename_with_nothing_left_is_refused(filename: str) -> None:
+    with pytest.raises(ToolError, match="no usable file name"):
+        await uploads.build_attachment_payload(Ctx(), [AttachmentInput(filename=filename, text="x")])
+
+
+async def test_a_copied_file_without_a_usable_name_still_arrives() -> None:
+    """Nobody here chose that name, so it is no reason to refuse the file."""
+    ctx = Ctx(responses=[_source_article("..", "text/plain")], raw_responses=[_raw(b"x")])
+    payload = await uploads.build_attachment_payload(
+        ctx,
+        [AttachmentInput(copy_from=CopyRef(ticket_id=1, article_id=91, attachment_id=7))],
+    )
+    assert payload is not None
+    assert payload[0]["filename"] == "attachment.bin"
+
+
 async def test_an_executable_renamed_to_txt_is_caught_by_its_magic_bytes() -> None:
     payload = base64.b64encode(b"MZ\x90\x00" + b"\x00" * 64).decode()
     with pytest.raises(ToolError, match="executable"):

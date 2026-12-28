@@ -226,11 +226,36 @@ def reject_executables(filename: str, data: bytes) -> None:
             )
 
 
+def clean_filename(raw: str) -> str:
+    """The name without path, control characters or dots and spaces around it.
+
+    May be empty. Invisible formatting characters go too: a right-to-left
+    override turns "gpj.exe" into something that reads like a picture. Trailing
+    dots and spaces go because Windows drops them when it saves the file:
+    "makro.js." passes a check of the extension and is a script again on the
+    customer's disk.
+    """
+    name = re.split(r"[/\\]", unicodedata.normalize("NFC", raw))[-1]
+    name = "".join(c for c in name if unicodedata.category(c) not in {"Cc", "Cf", "Cs", "Zl", "Zp"})
+    return re.sub(r"^[\s.]+|[\s.]+$", "", name)
+
+
+def _requested_name(item: InlineAttachmentInput) -> str | None:
+    """The caller's name for the file, or None if the source shall provide it."""
+    if not item.filename:
+        return None
+    name = clean_filename(item.filename)
+    if not name:
+        raise ToolError(f"{item.filename!r} contains no usable file name.")
+    return name
+
+
 async def _resolve(ctx: ToolContext, item: InlineAttachmentInput) -> tuple[str, bytes, str]:
     """Turn one input into (filename, bytes, mime_type)."""
+    requested = _requested_name(item)
     if item.text is not None:
         data = item.text.encode("utf-8")
-        filename = item.filename or "attachment.txt"
+        filename = requested or "attachment.txt"
         mime = item.mime_type or media.mime_for_filename(filename) or "text/plain"
         return filename, data, media.normalise_mime(mime)
 
@@ -241,7 +266,7 @@ async def _resolve(ctx: ToolContext, item: InlineAttachmentInput) -> tuple[str, 
             raise ToolError(
                 f"The data_base64 value for {item.filename!r} is not valid base64: {exc}"
             ) from exc
-        filename = item.filename or "attachment.bin"
+        filename = requested or "attachment.bin"
         # No label and no useful extension: let the bytes speak, the same way
         # the read path does.
         mime = (
@@ -270,20 +295,9 @@ async def _resolve(ctx: ToolContext, item: InlineAttachmentInput) -> tuple[str, 
         "GET", f"/ticket_attachment/{ref.ticket_id}/{ref.article_id}/{ref.attachment_id}"
     )
     data = response.content
-    filename = item.filename or str(source.get("filename") or "attachment.bin")
+    filename = requested or clean_filename(str(source.get("filename") or "")) or "attachment.bin"
     mime = item.mime_type or media.mime_from_preferences(source.get("preferences"))
     return filename, data, media.normalise_mime(mime)
-
-
-def clean_filename(raw: str) -> str:
-    """The name without path, control characters or leading dots. May be empty.
-
-    Invisible formatting characters go too: a right-to-left override turns
-    "gpj.exe" into something that reads like a picture.
-    """
-    name = re.split(r"[/\\]", unicodedata.normalize("NFC", raw))[-1]
-    name = "".join(c for c in name if unicodedata.category(c) not in {"Cc", "Cf", "Cs", "Zl", "Zp"})
-    return name.strip().lstrip(". ")
 
 
 def _resolve_upload(
@@ -298,7 +312,7 @@ def _resolve_upload(
         raise ToolError(
             f"The file of upload {record.upload_id} is gone. Call request_file_upload again."
         ) from exc
-    filename = clean_filename(item.filename or "") or record.filename
+    filename = _requested_name(item) or record.filename
     reject_executables(filename, head)
     mime = (
         item.mime_type

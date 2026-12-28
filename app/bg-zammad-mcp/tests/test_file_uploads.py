@@ -455,7 +455,10 @@ async def test_an_empty_body_is_not_a_file(rig: Rig) -> None:
         ("a\r\nb\x00.pdf", "ab.pdf"),
         ("rechnung\u202efdp.exe", "rechnungfdp.exe"),
         ("Prüfbericht März.pdf", "Prüfbericht März.pdf"),
+        ("setup.exe. .", "setup.exe"),
+        ("start.bat\u00a0\u200b", "start.bat"),
         ("../..", ""),
+        (" . . ", ""),
     ],
 )
 def test_filenames_lose_whatever_is_not_a_name(raw: str, clean: str) -> None:
@@ -474,6 +477,11 @@ async def test_a_path_in_the_filename_never_reaches_disk_or_zammad(rig: Rig) -> 
 async def test_executables_are_refused_as_on_every_other_path(rig: Rig) -> None:
     with pytest.raises(ToolError, match="executable type"):
         await rig.slot("setup.exe")
+    with pytest.raises(ToolError, match="executable type"):
+        await rig.slot("makro.js. ")
+    renamed = await rig.uploaded(b"alert(1)", "harmlos.txt")
+    with pytest.raises(ToolError, match="executable type"):
+        await rig.reply({"upload_id": renamed, "filename": "makro.js."})
     upload_id = await rig.uploaded(b"MZ\x90\x00" + b"\x00" * 64, "harmlos.txt")
     with pytest.raises(ToolError, match="Windows executable"):
         await rig.reply({"upload_id": upload_id})
