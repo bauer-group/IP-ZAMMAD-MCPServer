@@ -226,7 +226,8 @@ IP-ZAMMAD-MCPServer/
 │   ├── role-based-access.md
 │   ├── client-setup.md
 │   ├── testing.md
-│   └── troubleshooting.md
+│   ├── troubleshooting.md
+│   └── known-issues.md
 │
 └── .github/
     ├── CODEOWNERS
@@ -266,6 +267,7 @@ IP-ZAMMAD-MCPServer/
 - [docs/client-setup.md](docs/client-setup.md) — adding the connector in each AI client
 - [docs/testing.md](docs/testing.md) — local & remote testing with MCP Inspector
 - [docs/troubleshooting.md](docs/troubleshooting.md) — common errors & fixes
+- [docs/known-issues.md](docs/known-issues.md) — known limits, and which of them Zammad or a proxy decides
 - [docs/ZAMMAD-MCP-SPEC.md](docs/ZAMMAD-MCP-SPEC.md) — design specification (source of truth)
 - [docs/operations.md](docs/operations.md) — key rotation, state-store backup, what to alert on, rollback
 - [docs/upgrading.md](docs/upgrading.md) — breaking changes per release, and what to do about them

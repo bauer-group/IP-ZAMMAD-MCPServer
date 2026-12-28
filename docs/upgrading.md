@@ -61,7 +61,8 @@ way in [ADR 0003](adr/0003-file-upload-slots.md).
 * **If you maintain your own compose file**, pass the `UPLOAD_*` variables
   through and set `stop_grace_period: 330s`. The bundled files do both.
 * **If you run several replicas**, set `UPLOAD_ENABLED=false`: an upload is
-  known only to the instance that received it.
+  known only to the instance that received it. MCP sessions have the same limit,
+  see [known-issues.md](known-issues.md#this-server-runs-as-a-single-instance).
 
 ### `ZAMMAD_ATTACHMENT_*` now reaches the container
 

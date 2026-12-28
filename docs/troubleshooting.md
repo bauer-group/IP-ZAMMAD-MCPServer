@@ -148,7 +148,8 @@ The answer to the upload, or the error of the tool, names the reason:
 | What you see | Meaning | What to do |
 | --- | --- | --- |
 | `413` while uploading, "exceeds the limit of … bytes" | The file is over `UPLOAD_MAX_BYTES`. | Raise it, together with `UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE`. |
-| "Zammad rejected the article (413)" | The upload worked, Zammad's nginx refused the request. | Raise `NGINX_CLIENT_MAX_BODY_SIZE` on the Zammad side, see [operations.md](operations.md#file-uploads). |
+| "Zammad rejected the article (413)" | The upload worked, Zammad's nginx refused the request. | Raise `NGINX_CLIENT_MAX_BODY_SIZE` on the Zammad side, see [known-issues.md](known-issues.md#zammad-decides-how-large-a-file-can-be). |
+| "this server does not attach … files" or "its content is a Windows executable" | The file type is blocked by this server, not by Zammad. | Change `ZAMMAD_ATTACHMENT_BLOCKED_EXTENSIONS`, see [operations.md](operations.md#blocked-file-types). |
 | `413` as an HTML page | A proxy in front of this server refused the file. | Raise that proxy's body limit. |
 | `404` | Wrong or cut-off address. | Copy it completely, or request a new one. |
 | `409` | The file is being sent right now, or a newer upload to the same address replaced this one. | Check with `get_file_upload`. |
