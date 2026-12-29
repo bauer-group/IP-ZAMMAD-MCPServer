@@ -117,7 +117,7 @@ belongs to this server:
 | Place | Default | For 50 MiB files |
 | --- | --- | --- |
 | This server | `UPLOAD_MAX_BYTES=52428800` | nothing to do |
-| Zammad's nginx | `client_max_body_size 50M`, in Docker `NGINX_CLIENT_MAX_BODY_SIZE` | raise to `75M` |
+| Zammad's nginx | `client_max_body_size 50M`, in Docker `NGINX_CLIENT_MAX_BODY_SIZE` | raise to `105M` |
 | Traefik in front of this server | `respondingTimeouts.readTimeout` 60 s for a whole request, body included | raise for slow connections |
 
 **Zammad's limit is the one you will hit first.** A file travels to Zammad as

@@ -24,18 +24,18 @@ up to 50 MB by default. A file travels there as base64, which adds a third, so
 rejected the article (413)". Nothing is sent, and the upload stays usable until
 it expires.
 
-**What helps:** raise the limit in Zammad's deployment, not in this one. All files
-of one message travel in one request, so allow a good four thirds of
-`UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE`: `75M` for the default of 50 MiB. Files that
-are attached without an upload (`copy_from`, `text`, `data_base64`) come on top,
-up to `ZAMMAD_ATTACHMENT_MAX_ARTICLE_BYTES`. `105M` covers every mix with the
-default settings.
+**What helps:** set the limit to `105M` in Zammad's deployment, not in this one.
+That fits the default settings: all files of one message travel in one request,
+up to 50 MiB of uploads (`UPLOAD_MAX_TOTAL_BYTES_PER_MESSAGE`) plus 25 MiB from
+other sources (`ZAMMAD_ATTACHMENT_MAX_ARTICLE_BYTES`). Base64 turns these 75 MiB
+into 100 MiB, and the rest is headroom. If you raise either setting, raise
+Zammad's limit to a good four thirds of the new sum.
 
 | Zammad runs as | Where to set it |
 | --- | --- |
-| Docker Compose | `NGINX_CLIENT_MAX_BODY_SIZE=75M` in the `.env` of the Zammad stack, then `docker compose up -d` |
+| Docker Compose | `NGINX_CLIENT_MAX_BODY_SIZE=105M` in the `.env` of the Zammad stack, then `docker compose up -d` |
 | Coolify | the same variable in the environment variables of the Zammad resource, then redeploy |
-| Package installation | `client_max_body_size 75M;` in Zammad's nginx configuration, then reload nginx |
+| Package installation | `client_max_body_size 105M;` in Zammad's nginx configuration, then reload nginx |
 
 In a customised compose file the variable has to reach the `zammad-nginx`
 service. A further proxy in front of Zammad can have a limit of its own.
