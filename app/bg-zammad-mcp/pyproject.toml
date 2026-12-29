@@ -57,7 +57,7 @@ dependencies = [
     "python-multipart>=0.0.26,<1.0.0",  # the browser form of an upload slot
 
     # Optional error tracking — loaded lazily by bg-mcpcore, controlled by SENTRY_DSN.
-    "sentry-sdk>=2.18.0,<3.0.0",
+    "sentry-sdk>=2.18.0,<4.0.0",
 ]
 
 [project.optional-dependencies]
